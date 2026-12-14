@@ -19,7 +19,7 @@ def clusters(b,s):return classify(b,s)
 b=base(); st.title('GeoAlternate AI · 地球沙盒');st.caption('EARTH SANDBOX / 全球地理情境實驗室 · 0.5° 網格 · 無付費 API')
 with st.sidebar:
  st.header('世界設定')
- source=st.radio('高程來源',['內建示範地形','下載 GMT 全球高程','上傳全球 NetCDF 高程'])
+ source=st.radio('高程來源',['內建示範地形','下載 GMT 全球高程','上傳全球 NetCDF 高程'],index=1)
  z=b['z']; real=False
  try:
   if source=='下載 GMT 全球高程':z=download();real=True
@@ -38,9 +38,9 @@ with st.sidebar:
  view=st.radio('地圖模式',['2D 世界地圖','3D 旋轉地球']); compare=st.checkbox('顯示原始世界對照',True)
  layer=st.selectbox('分析圖層',['地形與海岸線','氣溫情境','土地覆蓋代理分類','人口暴露','AI 環境分群'])
 if not real:st.warning('示範模式：國界為 Natural Earth 真實圖資，但高程為合成資料。所有淹沒與地形結果僅供試玩。請切換真實高程來源進行分析。')
-else:st.info('使用外部高程資料；海岸基準仍為 Natural Earth 粗略陸地遮罩。人口及氣候仍為代理模型。')
+else:st.info('使用外部高程資料；海陸基準採高程 0 m 門檻（粗解析度近似）。人口及氣候仍為代理模型。')
 s=simulate(b,z,sea,shift,warm,ice,(west,east,south,north),connected); orig=simulate(b,z,0,0,0,0,(-180,180,-90,90),connected)
-area=b['area']; lost=s['lost']; gained=s['gained']; pop=b['pop']; change=b['land']&~s['wet']&(s['cover']!=s['cover0'])
+area=b['area']; lost=s['lost']; gained=s['gained']; pop=b['pop']; change=s['land']&~s['wet']&(s['cover']!=s['cover0'])
 cols=st.columns(4)
 for c,title,val in zip(cols,['有效海平面變動','潛在淹沒陸地','新露出海床','人口暴露代理估計'],[f"{s['level']:+.1f} m",f'{area[lost].sum():,.0f} km²',f'{area[gained].sum():,.0f} km²',f'{pop[lost].sum()/1e6:,.2f} 百萬']):c.metric(title,val)
 colors=['#173c60','#46c9df','#a2c989','#4c9b71','#806c54','#e2ded1','#d3ad70']
@@ -56,12 +56,12 @@ def plot(q):
  a,cs,lo,hi,names=field(q); cb=dict(title=layer,thickness=12)
  if names:cb.update(tickvals=list(range(-1 if layer=='AI 環境分群' else 0,(-1 if layer=='AI 環境分群' else 0)+len(names))),ticktext=names)
  if view.startswith('2D'):
-  fig=go.Figure(go.Heatmap(x=b['lon'],y=b['lat'],z=a,colorscale=cs,zmin=lo,zmax=hi,colorbar=cb,hovertemplate='經度 %{x:.2f}°<br>緯度 %{y:.2f}°<br>圖層值 %{z:.2f}<extra></extra>'));fig.update_xaxes(title='Longitude',range=[-180,180]);fig.update_yaxes(title='Latitude',range=[-90,90],scaleanchor='x',scaleratio=1)
+  fig=go.Figure(go.Heatmap(x=b['lon'],y=b['lat'],z=a,colorscale=cs,zmin=lo,zmax=hi,colorbar=cb,hovertemplate='經度 %{x:.2f}°<br>緯度 %{y:.2f}°<br>圖層值 %{z:.2f}<extra></extra>'));fig.update_xaxes(title='Longitude',range=[-180,180]);fig.update_yaxes(title='Latitude',range=[-90,90],constrain='domain')
  else:
   # Close globe seam; radial exaggeration is for visualization only.
   lon=np.r_[b['lon'][::2],b['lon'][0]+360];lat=b['lat'][::2];L,P=np.meshgrid(np.deg2rad(lon),np.deg2rad(lat));v=a[::2,::2];v=np.c_[v,v[:,0]];h=q['z'][::2,::2];h=np.c_[h,h[:,0]];r=1+np.clip(h,-10000,9000)/6371000*12
   fig=go.Figure(go.Surface(x=r*np.cos(P)*np.cos(L),y=r*np.cos(P)*np.sin(L),z=r*np.sin(P),surfacecolor=v,colorscale=cs,cmin=lo,cmax=hi,colorbar=cb,customdata=np.stack([np.rad2deg(L),np.rad2deg(P),v],axis=-1),hovertemplate='經度 %{customdata[0]:.1f}°<br>緯度 %{customdata[1]:.1f}°<br>圖層值 %{customdata[2]:.2f}<extra></extra>'));fig.update_layout(scene=dict(xaxis_visible=False,yaxis_visible=False,zaxis_visible=False,aspectmode='cube'))
- fig.update_layout(template='plotly_dark',height=520,margin=dict(l=5,r=5,t=10,b=5),paper_bgcolor='#101923');return fig
+ fig.update_layout(template='plotly_dark',height=420,margin=dict(l=35,r=10,t=15,b=35),paper_bgcolor='#101923',plot_bgcolor='#101923',font=dict(color='#e5edf5'));return fig
 if compare:
  c1,c2=st.columns(2)
  with c1:st.subheader('原始世界');st.plotly_chart(plot(orig),use_container_width=True,key='original')
