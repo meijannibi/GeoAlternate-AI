@@ -28,7 +28,11 @@ st.markdown("""<style>
 h1,h2,h3,p,label {color:#e4edf5}
 .block-container {padding-top:2rem;max-width:1500px}
 </style>""",unsafe_allow_html=True)
-mode=st.sidebar.radio('工作空間',['沉浸式地球探索','專業 GIS 分析'],key='workspace')
+mode=st.sidebar.radio('工作空間',['FloodCheck 淹水經驗地圖','沉浸式地球探索','專業 GIS 分析'],key='workspace')
+if mode=='FloodCheck 淹水經驗地圖':
+ import streamlit.components.v1 as components
+ components.html(pathlib.Path(__file__).with_name('floodcheck.html').read_text(encoding='utf-8'),height=1050,scrolling=True)
+ st.stop()
 if mode=='沉浸式地球探索':
  import streamlit.components.v1 as components
  components.html(pathlib.Path(__file__).with_name('earth_explorer.html').read_text(encoding='utf-8'),height=850,scrolling=False)
