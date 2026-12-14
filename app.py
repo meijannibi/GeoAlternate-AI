@@ -28,6 +28,11 @@ st.markdown("""<style>
 h1,h2,h3,p,label {color:#e4edf5}
 .block-container {padding-top:2rem;max-width:1500px}
 </style>""",unsafe_allow_html=True)
+mode=st.sidebar.radio('工作空間',['沉浸式地球探索','專業 GIS 分析'],key='workspace')
+if mode=='沉浸式地球探索':
+ import streamlit.components.v1 as components
+ components.html(pathlib.Path(__file__).with_name('earth_explorer.html').read_text(encoding='utf-8'),height=850,scrolling=False)
+ st.stop()
 b=base(); st.title('GeoAlternate AI · 地球沙盒');st.caption('EARTH SANDBOX / 探索地球 · 改造地形 · 比較平行世界')
 cities={'台北 Taipei':(25.03,121.56),'台中 Taichung':(24.15,120.67),'東京 Tokyo':(35.68,139.69),'紐約 New York':(40.71,-74.01),'阿姆斯特丹 Amsterdam':(52.37,4.90),'上海 Shanghai':(31.23,121.47),'曼谷 Bangkok':(13.75,100.50),'馬爾地夫 Malé':(4.17,73.51),'開羅 Cairo':(30.04,31.24),'倫敦 London':(51.51,-0.13),'雪梨 Sydney':(-33.87,151.21)}
 st.subheader('探索地球 · 選擇你的目的地')
