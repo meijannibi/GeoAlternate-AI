@@ -20,6 +20,24 @@ def clusters(b,s):return classify(b,s)
 b=base(); st.title('GeoAlternate AI · 地球沙盒');st.caption('EARTH SANDBOX / 全球地理情境實驗室 · 0.5° 網格 · 無付費 API')
 with st.sidebar:
  st.header('世界設定')
+ world=st.file_uploader('讀取世界設定 JSON',type=['json'],key='world_upload')
+ if world is not None and st.button('套用世界設定'):
+  try:
+   w=json.loads(world.getvalue())
+   p=w['preset']
+   if p not in ['自訂','現況','冰川極端融化','海平面下降','全球暖化 +4°C','區域地形抬升','台灣地形抬升','撒哈拉綠化情境']:raise ValueError('未知情境')
+   vals={k:int(w[k]) for k in ['sea','ice','warm','shift']}
+   for k,(lo,hi) in dict(sea=(-150,150),ice=(0,100),warm=(-8,12),shift=(-1000,1000)).items():
+    if not lo<=vals[k]<=hi:raise ValueError('參數超出範圍')
+   a,bx,cx,d=map(int,w['region'])
+   if not (-180<=a<=bx<=180 and -90<=cx<=d<=90):raise ValueError('區域範圍錯誤')
+   st.session_state['preset']=p
+   for k,v in vals.items():st.session_state[k+p]=v
+   st.session_state['lon'+p]=(a,bx);st.session_state['lat'+p]=(cx,d)
+   st.session_state['green'+p]=bool(w.get('greening',False))
+   st.session_state['connected']=bool(w.get('connected',True))
+   st.success('已套用參數；高程來源請另行確認')
+  except Exception as e:st.error(str(e))
  source=st.radio('高程來源',['內建示範地形','下載 GMT 全球高程','上傳全球 NetCDF 高程'],index=1)
  z=b['z']; real=False
  try:
@@ -28,7 +46,7 @@ with st.sidebar:
    f=st.file_uploader('全球經緯度高程（m）',type=['nc','grd']);
    if f is not None:z=uploaded(f.getvalue());real=True
  except Exception as e:st.error(f'高程載入失敗，使用示範地形：{e}')
- preset=st.selectbox('情境預設',['自訂','現況','冰川極端融化','海平面下降','全球暖化 +4°C','區域地形抬升','台灣地形抬升','撒哈拉綠化情境'])
+ preset=st.selectbox('情境預設',['自訂','現況','冰川極端融化','海平面下降','全球暖化 +4°C','區域地形抬升','台灣地形抬升','撒哈拉綠化情境'],key='preset')
  defaults={'自訂':(0,0,0,0),'現況':(0,0,0,0),'冰川極端融化':(0,0,0,100),'海平面下降':(-100,0,0,0),'全球暖化 +4°C':(0,0,4,0),'區域地形抬升':(0,500,0,0),'台灣地形抬升':(0,500,0,0),'撒哈拉綠化情境':(0,0,0,0)}[preset]
  sea=st.slider('海平面變動（m）',-150,150,defaults[0],key='sea'+preset)
  ice=st.slider('陸冰融化比例（假設 %）',0,100,defaults[3],key='ice'+preset)
@@ -37,7 +55,7 @@ with st.sidebar:
  bounds={'台灣地形抬升':((119,123),(21,26)),'撒哈拉綠化情境':((-17,35),(15,33))}.get(preset,((-180,180),(-90,90)))
  west,east=st.slider('改造區域經度',-180,180,bounds[0],key='lon'+preset);south,north=st.slider('改造區域緯度',-90,90,bounds[1],key='lat'+preset)
  greening=st.checkbox('區域綠化（假設濕度增加）',value=preset=='撒哈拉綠化情境',key='green'+preset)
- connected=st.checkbox('僅計算與原海域連通的低地',True)
+ connected=st.checkbox('僅計算與原海域連通的低地',True,key='connected')
  view=st.radio('地圖模式',['3D 旋轉地球','2D 世界地圖']); compare=st.checkbox('顯示原始世界對照',False)
  layer=st.selectbox('分析圖層',['地形與海岸線','氣溫情境','土地覆蓋代理分類','人口暴露','AI 環境分群','海陸變化差異','高程變化'])
 if not real:st.warning('示範模式：國界為 Natural Earth 真實圖資，但高程為合成資料。所有淹沒與地形結果僅供試玩。請切換真實高程來源進行分析。')
@@ -90,12 +108,13 @@ else:st.plotly_chart(plot(s),use_container_width=True,key='scenario')
 st.metric('未淹沒陸地的環境類型變化面積（代理）',f'{area[change].sum():,.0f} km²')
 if layer=='AI 環境分群':
  a0,a1,centers=paired_clusters(orig,s);st.metric('AI 環境分群變化面積',f'{area[(a0>=0)&(a1>=0)&(a0!=a1)].sum():,.0f} km²');st.write('K-means 群中心（標準化尺度：氣溫/30、濕度代理、高程/3000）');st.dataframe(centers)
-with st.expander('模型與資料限制',expanded=True):
+with st.expander('模型與資料限制',expanded=False):
  st.markdown('''- 0.5° 網格約 55 km（赤道），不適用地方淹水或工程決策。球面面積依緯度計算。\n- 陸冰融化採 65 m × 比例的示意等效海平面，不是時間預報；與手動海平面相加。\n- 連通性採四鄰域及跨日期變更線，未考慮潮汐、堤防、水流及地殼變形。\n- 氣溫以緯度與高程公式估算，濕度為合成代理；土地覆蓋是規則分類，不是衛星觀測。\n- 人口以 Natural Earth 國家人口估計按陸地面積均分，非真實人口網格；不代表實際受災人口。\n- K-means 是真正的無監督機器學習，但輸入含代理變數，群號不是固定生態類別；使用現況訓練模型對情境預測，確保群號一致。''')
 @st.cache_data
 def export(b,s):
  X,Y=np.meshgrid(b['lon'],b['lat']); out=io.StringIO();np.savetxt(out,np.column_stack([X.ravel(),Y.ravel(),s['z'].ravel(),s['lost'].ravel(),s['gained'].ravel(),s['temp'].ravel(),s['cover'].ravel(),b['pop'].ravel()]),delimiter=',',header='lon,lat,elevation_m,lost_land,gained_land,temp_proxy_c,cover_proxy,pop_proxy',comments='',fmt='%.5f');return out.getvalue()
-st.download_button('下載全球情境網格 CSV',export(b,s),'geoalternate_scenario.csv','text/csv')
+if st.checkbox('準備全球 CSV 下載'):
+ st.download_button('下載全球情境網格 CSV',export(b,s),'geoalternate_scenario.csv','text/csv')
 
 with st.expander('情境設定與 GIS 成果匯出'):
  settings=dict(preset=preset,sea=sea,ice=ice,warm=warm,shift=shift,region=[west,east,south,north],connected=connected,greening=greening,source=source)
@@ -105,3 +124,15 @@ with st.expander('情境設定與 GIS 成果匯出'):
   yy,xx=np.where(lost|gained|change)
   features=[dict(type='Feature',geometry=dict(type='Point',coordinates=[float(b['lon'][j]),float(b['lat'][i])]),properties=dict(lost=bool(lost[i,j]),gained=bool(gained[i,j]),area_km2=float(area[i,j]),population_proxy=float(pop[i,j]))) for i,j in zip(yy,xx)]
   st.download_button('下載 GeoJSON',json.dumps(dict(type='FeatureCollection',features=features)),'changes.geojson','application/geo+json')
+
+with st.expander('GIS 分析驗證與 NetCDF 匯出'):
+ st.write('零變動基準檢查', 'PASS' if not orig['lost'].any() and not orig['gained'].any() else 'FAIL')
+ st.write('海陸面積守恆檢查', 'PASS' if np.isclose(area[s['land']].sum()-area[lost].sum()+area[gained].sum(),area[~s['wet']].sum()) else 'FAIL（可能存在封閉低地）')
+ if st.checkbox('準備 NetCDF 空間資料'):
+  import xarray as xr
+  ds=xr.Dataset({k:(('lat','lon'),v) for k,v in dict(elevation_m=s['z'],inundated=lost.astype('int8'),exposed_seabed=gained.astype('int8'),temperature_proxy=s['temp'],area_km2=area).items()},coords=dict(lat=b['lat'],lon=b['lon']))
+  ds.attrs.update(title='GeoAlternate educational scenario',crs='EPSG:4326',sea_level_m=float(s['level']))
+  ds.lat.attrs['units']='degrees_north';ds.lon.attrs['units']='degrees_east'
+  with tempfile.TemporaryDirectory() as td:
+   path=pathlib.Path(td)/'scenario.nc';ds.to_netcdf(path);raw=path.read_bytes()
+  st.download_button('下載 NetCDF',raw,'scenario.nc','application/x-netcdf')
