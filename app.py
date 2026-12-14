@@ -1,0 +1,78 @@
+import streamlit as st
+import numpy as np
+import plotly.graph_objects as go
+import tempfile, pathlib, requests, csv, io
+from engine import load_base, relief_from_netcdf, simulate, classify
+st.set_page_config(page_title='GeoAlternate AI',page_icon='🌍',layout='wide')
+@st.cache_data
+def base():return load_base()
+@st.cache_data
+def uploaded(raw):
+ with tempfile.NamedTemporaryFile(suffix='.nc') as f:
+  f.write(raw);f.flush();return relief_from_netcdf(f.name,base())
+@st.cache_data(show_spinner='下載全球高程資料…')
+def download():
+ url='https://oceania.generic-mapping-tools.org/server/earth/earth_relief/earth_relief_30m_g.grd'
+ r=requests.get(url,timeout=60);r.raise_for_status();return uploaded(r.content)
+@st.cache_data
+def clusters(b,s):return classify(b,s)
+b=base(); st.title('GeoAlternate AI · 地球沙盒');st.caption('EARTH SANDBOX / 全球地理情境實驗室 · 0.5° 網格 · 無付費 API')
+with st.sidebar:
+ st.header('世界設定')
+ source=st.radio('高程來源',['內建示範地形','下載 GMT 全球高程','上傳全球 NetCDF 高程'])
+ z=b['z']; real=False
+ try:
+  if source=='下載 GMT 全球高程':z=download();real=True
+  elif source=='上傳全球 NetCDF 高程':
+   f=st.file_uploader('全球經緯度高程（m）',type=['nc','grd']);
+   if f is not None:z=uploaded(f.getvalue());real=True
+ except Exception as e:st.error(f'高程載入失敗，使用示範地形：{e}')
+ preset=st.selectbox('情境預設',['自訂','現況','冰川極端融化','海平面下降','全球暖化 +4°C','區域地形抬升'])
+ defaults={'自訂':(0,0,0,0),'現況':(0,0,0,0),'冰川極端融化':(0,0,0,100),'海平面下降':(-100,0,0,0),'全球暖化 +4°C':(0,0,4,0),'區域地形抬升':(0,500,0,0)}[preset]
+ sea=st.slider('海平面變動（m）',-150,150,defaults[0],key='sea'+preset)
+ ice=st.slider('陸冰融化比例（假設 %）',0,100,defaults[3],key='ice'+preset)
+ warm=st.slider('全球均勻升溫（°C）',-8,12,defaults[2],key='warm'+preset)
+ shift=st.slider('指定陸地高程變動（m）',-1000,1000,defaults[1],key='shift'+preset)
+ west,east=st.slider('改造區域經度',-180,180,(-180,180));south,north=st.slider('改造區域緯度',-90,90,(-90,90))
+ connected=st.checkbox('僅計算與原海域連通的低地',True)
+ view=st.radio('地圖模式',['2D 世界地圖','3D 旋轉地球']); compare=st.checkbox('顯示原始世界對照',True)
+ layer=st.selectbox('分析圖層',['地形與海岸線','氣溫情境','土地覆蓋代理分類','人口暴露','AI 環境分群'])
+if not real:st.warning('示範模式：國界為 Natural Earth 真實圖資，但高程為合成資料。所有淹沒與地形結果僅供試玩。請切換真實高程來源進行分析。')
+else:st.info('使用外部高程資料；海岸基準仍為 Natural Earth 粗略陸地遮罩。人口及氣候仍為代理模型。')
+s=simulate(b,z,sea,shift,warm,ice,(west,east,south,north),connected); orig=simulate(b,z,0,0,0,0,(-180,180,-90,90),connected)
+area=b['area']; lost=s['lost']; gained=s['gained']; pop=b['pop']; change=b['land']&~s['wet']&(s['cover']!=s['cover0'])
+cols=st.columns(4)
+for c,title,val in zip(cols,['有效海平面變動','潛在淹沒陸地','新露出海床','人口暴露代理估計'],[f"{s['level']:+.1f} m",f'{area[lost].sum():,.0f} km²',f'{area[gained].sum():,.0f} km²',f'{pop[lost].sum()/1e6:,.2f} 百萬']):c.metric(title,val)
+colors=['#173c60','#46c9df','#a2c989','#4c9b71','#806c54','#e2ded1','#d3ad70']
+def discrete(cs):return [[v,c] for i,c in enumerate(cs) for v in (i/len(cs),(i+1)/len(cs))]
+def field(q):
+ if layer=='地形與海岸線':
+  a=np.select([q['lost'],q['wet'],q['gained'],q['z']<100,q['z']<1000,q['z']<2500],[1,0,6,2,3,4],default=5);return a,discrete(colors),-.5,6.5,['海洋','潛在淹沒','低地','丘陵','高地','山地','新露海床']
+ if layer=='氣溫情境':return q['temp'],'RdYlBu_r',-40,45,None
+ if layer=='土地覆蓋代理分類':return q['cover'],discrete(['#173c60','#e9f1fa','#d5b477','#8dbb78','#247c59','#8d8279']),-.5,5.5,['水域','寒冷','乾燥','溫和','暖濕','高地']
+ if layer=='人口暴露':return np.where(q['lost'],np.log10(1+pop),0),'YlOrRd',0,7,None
+ a,_=clusters(b,q);return a,discrete(['#173c60','#ecb86c','#62c2ae','#b09ae0','#e47787','#9cc6ef']),-1.5,4.5,['非分類','群0','群1','群2','群3','群4']
+def plot(q):
+ a,cs,lo,hi,names=field(q); cb=dict(title=layer,thickness=12)
+ if names:cb.update(tickvals=list(range(-1 if layer=='AI 環境分群' else 0,(-1 if layer=='AI 環境分群' else 0)+len(names))),ticktext=names)
+ if view.startswith('2D'):
+  fig=go.Figure(go.Heatmap(x=b['lon'],y=b['lat'],z=a,colorscale=cs,zmin=lo,zmax=hi,colorbar=cb,hovertemplate='經度 %{x:.2f}°<br>緯度 %{y:.2f}°<br>圖層值 %{z:.2f}<extra></extra>'));fig.update_xaxes(title='Longitude',range=[-180,180]);fig.update_yaxes(title='Latitude',range=[-90,90],scaleanchor='x',scaleratio=1)
+ else:
+  # Close globe seam; radial exaggeration is for visualization only.
+  lon=np.r_[b['lon'][::2],b['lon'][0]+360];lat=b['lat'][::2];L,P=np.meshgrid(np.deg2rad(lon),np.deg2rad(lat));v=a[::2,::2];v=np.c_[v,v[:,0]];h=q['z'][::2,::2];h=np.c_[h,h[:,0]];r=1+np.clip(h,-10000,9000)/6371000*12
+  fig=go.Figure(go.Surface(x=r*np.cos(P)*np.cos(L),y=r*np.cos(P)*np.sin(L),z=r*np.sin(P),surfacecolor=v,colorscale=cs,cmin=lo,cmax=hi,colorbar=cb,customdata=np.stack([np.rad2deg(L),np.rad2deg(P),v],axis=-1),hovertemplate='經度 %{customdata[0]:.1f}°<br>緯度 %{customdata[1]:.1f}°<br>圖層值 %{customdata[2]:.2f}<extra></extra>'));fig.update_layout(scene=dict(xaxis_visible=False,yaxis_visible=False,zaxis_visible=False,aspectmode='cube'))
+ fig.update_layout(template='plotly_dark',height=520,margin=dict(l=5,r=5,t=10,b=5),paper_bgcolor='#101923');return fig
+if compare:
+ c1,c2=st.columns(2)
+ with c1:st.subheader('原始世界');st.plotly_chart(plot(orig),use_container_width=True,key='original')
+ with c2:st.subheader('平行世界');st.plotly_chart(plot(s),use_container_width=True,key='scenario')
+else:st.plotly_chart(plot(s),use_container_width=True,key='scenario')
+st.metric('未淹沒陸地的環境類型變化面積（代理）',f'{area[change].sum():,.0f} km²')
+if layer=='AI 環境分群':
+ _,centers=clusters(b,s);st.write('K-means 群中心（標準化尺度：氣溫/30、濕度代理、高程/3000）');st.dataframe(centers)
+with st.expander('模型與資料限制',expanded=True):
+ st.markdown('''- 0.5° 網格約 55 km（赤道），不適用地方淹水或工程決策。球面面積依緯度計算。\n- 陸冰融化採 65 m × 比例的示意等效海平面，不是時間預報；與手動海平面相加。\n- 連通性採四鄰域及跨日期變更線，未考慮潮汐、堤防、水流及地殼變形。\n- 氣溫以緯度與高程公式估算，濕度為合成代理；土地覆蓋是規則分類，不是衛星觀測。\n- 人口以 Natural Earth 國家人口估計按陸地面積均分，非真實人口網格；不代表實際受災人口。\n- K-means 是真正的無監督機器學習，但輸入含代理變數，群號不是固定生態類別。''')
+@st.cache_data
+def export(b,s):
+ X,Y=np.meshgrid(b['lon'],b['lat']); out=io.StringIO();np.savetxt(out,np.column_stack([X.ravel(),Y.ravel(),s['z'].ravel(),s['lost'].ravel(),s['gained'].ravel(),s['temp'].ravel(),s['cover'].ravel(),b['pop'].ravel()]),delimiter=',',header='lon,lat,elevation_m,lost_land,gained_land,temp_proxy_c,cover_proxy,pop_proxy',comments='',fmt='%.5f');return out.getvalue()
+st.download_button('下載全球情境網格 CSV',export(b,s),'geoalternate_scenario.csv','text/csv')
