@@ -3,6 +3,7 @@ import numpy as np
 import plotly.graph_objects as go
 import tempfile, pathlib, requests, csv, io, json
 import pydeck as pdk
+from local_lab import city_lab
 from sklearn.cluster import KMeans
 from engine import load_base, relief_from_netcdf, simulate, classify
 st.set_page_config(page_title='GeoAlternate AI',page_icon='🌍',layout='wide')
@@ -36,7 +37,7 @@ lat0,lon0=cities.get(place,(23.5,121.0))
 if place=='自訂坐標':
  lat0=bx.number_input('緯度',-89.0,89.0,lat0);lon0=cx.number_input('經度',-180.0,180.0,lon0)
 radius=st.slider('探索半徑（公里）',10,1500,20,10) if place!='全球總覽' else 300
-if place!='全球總覽':
+if False:
  with st.expander('城市地圖與區域高程實驗',expanded=True):
   st.caption('街道與地形使用不同資料來源；區域高程分析獨立於全球模型。')
   local_zoom=st.slider('街道縮放',8,17,12)
@@ -176,11 +177,13 @@ if False:
  zoom=float(np.clip(np.log2(40000/max(radius,10))-1,3,14))
  st.map(pd.DataFrame({'lat':[lat0],'lon':[lon0]}),latitude='lat',longitude='lon',zoom=zoom,height=540)
  st.caption('街道底圖僅供定位；下方模擬仍使用全球 0.5° 網格，不代表街道級淹水結果。')
+if place!='全球總覽':
+ city_lab(lat0,lon0,place,s['level'],shift,radius)
 if compare:
  c1,c2=st.columns(2)
  with c1:st.subheader('原始世界');st.plotly_chart(plot(orig),use_container_width=True,key='original')
  with c2:st.subheader('平行世界');st.plotly_chart(plot(s),use_container_width=True,key='scenario')
-else:st.plotly_chart(plot(s),use_container_width=True,key='scenario')
+elif place=='全球總覽':st.plotly_chart(plot(s),use_container_width=True,key='scenario')
 if place!='全球總覽':
  X,Y=np.meshgrid(b['lon'],b['lat']); d=2*6371*np.arcsin(np.sqrt(np.clip(np.sin(np.deg2rad(Y-lat0)/2)**2+np.cos(np.deg2rad(Y))*np.cos(np.deg2rad(lat0))*np.sin(np.deg2rad(X-lon0)/2)**2,0,1)));m=d<=radius
  if not m.any():st.warning('此半徑內沒有全球分析網格中心，請擴大半徑；街道底圖仍可自由縮放。')
