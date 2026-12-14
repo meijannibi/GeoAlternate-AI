@@ -2,6 +2,7 @@ import streamlit as st
 import numpy as np
 import plotly.graph_objects as go
 import tempfile, pathlib, requests, csv, io, json
+import pydeck as pdk
 from sklearn.cluster import KMeans
 from engine import load_base, relief_from_netcdf, simulate, classify
 st.set_page_config(page_title='GeoAlternate AI',page_icon='🌍',layout='wide')
@@ -17,7 +18,16 @@ def download():
  r=requests.get(url,timeout=60);r.raise_for_status();return uploaded(r.content)
 @st.cache_data
 def clusters(b,s):return classify(b,s)
-b=base(); st.title('GeoAlternate AI · 地球沙盒');st.caption('EARTH SANDBOX / 全球地理情境實驗室 · 0.5° 網格 · 無付費 API')
+st.markdown("""<style>
+.stApp {background:#081521;color:#e4edf5}
+[data-testid="stSidebar"] {background:#112638}
+[data-testid="stSidebar"] * {color:#e4edf5}
+[data-testid="stMetric"] {background:#142b3d;border-radius:12px;padding:14px}
+[data-testid="stMetric"] * {color:#e4edf5}
+h1,h2,h3,p,label {color:#e4edf5}
+.block-container {padding-top:2rem;max-width:1500px}
+</style>""",unsafe_allow_html=True)
+b=base(); st.title('GeoAlternate AI · 地球沙盒');st.caption('EARTH SANDBOX / 探索地球 · 改造地形 · 比較平行世界')
 cities={'台北 Taipei':(25.03,121.56),'台中 Taichung':(24.15,120.67),'東京 Tokyo':(35.68,139.69),'紐約 New York':(40.71,-74.01),'阿姆斯特丹 Amsterdam':(52.37,4.90),'上海 Shanghai':(31.23,121.47),'曼谷 Bangkok':(13.75,100.50),'馬爾地夫 Malé':(4.17,73.51),'開羅 Cairo':(30.04,31.24),'倫敦 London':(51.51,-0.13),'雪梨 Sydney':(-33.87,151.21)}
 st.subheader('探索地球 · 選擇你的目的地')
 a,bx,cx=st.columns([2,1,1])
@@ -25,7 +35,12 @@ place=a.selectbox('城市快速定位（或輸入自訂坐標）',['全球總覽
 lat0,lon0=cities.get(place,(23.5,121.0))
 if place=='自訂坐標':
  lat0=bx.number_input('緯度',-89.0,89.0,lat0);lon0=cx.number_input('經度',-180.0,180.0,lon0)
-radius=st.slider('探索半徑（公里）',10,1500,50,10) if place!='全球總覽' else 300
+radius=st.slider('探索半徑（公里）',10,1500,20,10) if place!='全球總覽' else 300
+if place!='全球總覽':
+ with st.expander('城市地圖與區域高程實驗',expanded=True):
+  st.caption('街道與地形使用不同資料來源；區域高程分析獨立於全球模型。')
+  local_zoom=st.slider('街道縮放',8,17,12)
+  st.pydeck_chart(pdk.Deck(layers=[pdk.Layer('ScatterplotLayer',[{'lon':lon0,'lat':lat0}],get_position='[lon,lat]',get_radius=120,get_fill_color=[255,180,40,220])],initial_view_state=pdk.ViewState(latitude=lat0,longitude=lon0,zoom=local_zoom),map_style='https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',height=550))
 with st.sidebar:
  st.header('世界設定')
  world=st.file_uploader('讀取世界設定 JSON',type=['json'],key='world_upload')
@@ -155,7 +170,7 @@ def plot(q):
    fig.add_trace(go.Scatter3d(x=[1.04*u[0]],y=[1.04*u[1]],z=[1.04*u[2]],mode='markers+text',text=[place],marker=dict(size=5,color='#ffcf66'),showlegend=False))
    fig.update_layout(scene_camera=dict(eye=dict(zip(['x','y','z'],(1.7*u).tolist()))))
  fig.update_layout(template='plotly_dark',height=430 if compare else 620,margin=dict(l=35,r=10,t=15,b=35),paper_bgcolor='#101923',plot_bgcolor='#101923',font=dict(color='#e5edf5'));return fig
-if place!='全球總覽':
+if False:
  st.subheader('城市街道探索 · '+place)
  import pandas as pd
  zoom=float(np.clip(np.log2(40000/max(radius,10))-1,3,14))
