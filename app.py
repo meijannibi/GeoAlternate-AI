@@ -18,6 +18,14 @@ def download():
 @st.cache_data
 def clusters(b,s):return classify(b,s)
 b=base(); st.title('GeoAlternate AI · 地球沙盒');st.caption('EARTH SANDBOX / 全球地理情境實驗室 · 0.5° 網格 · 無付費 API')
+cities={'台北 Taipei':(25.03,121.56),'台中 Taichung':(24.15,120.67),'東京 Tokyo':(35.68,139.69),'紐約 New York':(40.71,-74.01),'阿姆斯特丹 Amsterdam':(52.37,4.90),'上海 Shanghai':(31.23,121.47),'曼谷 Bangkok':(13.75,100.50),'馬爾地夫 Malé':(4.17,73.51),'開羅 Cairo':(30.04,31.24),'倫敦 London':(51.51,-0.13),'雪梨 Sydney':(-33.87,151.21)}
+st.subheader('探索地球 · 選擇你的目的地')
+a,bx,cx=st.columns([2,1,1])
+place=a.selectbox('城市快速定位（或輸入自訂坐標）',['全球總覽',*cities,'自訂坐標'])
+lat0,lon0=cities.get(place,(23.5,121.0))
+if place=='自訂坐標':
+ lat0=bx.number_input('緯度',-89.0,89.0,lat0);lon0=cx.number_input('經度',-180.0,180.0,lon0)
+radius=st.slider('探索半徑（公里）',100,1500,300,100) if place!='全球總覽' else 300
 with st.sidebar:
  st.header('世界設定')
  world=st.file_uploader('讀取世界設定 JSON',type=['json'],key='world_upload')
@@ -57,6 +65,8 @@ with st.sidebar:
  greening=st.checkbox('區域綠化（假設濕度增加）',value=preset=='撒哈拉綠化情境',key='green'+preset)
  polygon=st.file_uploader('自訂區域 GeoJSON（WGS84 多邊形）',type=['geojson'])
  region_mask=None
+ if place!='全球總覽' and st.checkbox('將地形改造及綠化限定在探索半徑內',True):
+  X,Y=np.meshgrid(b['lon'],b['lat']); d=2*6371*np.arcsin(np.sqrt(np.clip(np.sin(np.deg2rad(Y-lat0)/2)**2+np.cos(np.deg2rad(Y))*np.cos(np.deg2rad(lat0))*np.sin(np.deg2rad(X-lon0)/2)**2,0,1)));region_mask=d<=radius
  if polygon:
   try:
    from shapely import geometry, contains_xy
@@ -64,7 +74,7 @@ with st.sidebar:
    obj=json.loads(polygon.getvalue())
    geom=unary_union([geometry.shape(x['geometry']) for x in obj['features']]) if obj['type']=='FeatureCollection' else geometry.shape(obj['geometry'] if obj['type']=='Feature' else obj)
    if geom.geom_type not in ('Polygon','MultiPolygon') or not geom.is_valid:raise ValueError('需要有效多邊形')
-   X,Y=np.meshgrid(b['lon'],b['lat']);region_mask=contains_xy(geom,X,Y)
+   X,Y=np.meshgrid(b['lon'],b['lat']);region_mask=contains_xy(geom,X,Y) if region_mask is None else region_mask&contains_xy(geom,X,Y)
    st.caption('多邊形與經緯度範圍取交集；跨日期線請先分割。')
   except Exception as e:st.error(str(e));st.stop()
  connected=st.checkbox('僅計算與原海域連通的低地',True,key='connected')
@@ -135,12 +145,29 @@ def plot(q):
   # Close globe seam; radial exaggeration is for visualization only.
   lon=np.r_[b['lon'][::2],b['lon'][0]+360];lat=b['lat'][::2];L,P=np.meshgrid(np.deg2rad(lon),np.deg2rad(lat));v=a[::2,::2];v=np.c_[v,v[:,0]];h=q['z'][::2,::2];h=np.c_[h,h[:,0]];r=1+np.clip(h,-10000,9000)/6371000*12
   fig=go.Figure(go.Surface(x=r*np.cos(P)*np.cos(L),y=r*np.cos(P)*np.sin(L),z=r*np.sin(P),surfacecolor=v,colorscale=cs,cmin=lo,cmax=hi,colorbar=cb,customdata=np.stack([np.rad2deg(L),np.rad2deg(P),v],axis=-1),hovertemplate='經度 %{customdata[0]:.1f}°<br>緯度 %{customdata[1]:.1f}°<br>圖層值 %{customdata[2]:.2f}<extra></extra>'));fig.update_layout(scene=dict(xaxis_visible=False,yaxis_visible=False,zaxis_visible=False,aspectmode='cube'))
+ if place!='全球總覽':
+  if view.startswith('2D'):
+   fig.add_trace(go.Scatter(x=[lon0],y=[lat0],mode='markers+text',text=[place],textposition='top center',marker=dict(size=12,color='#ffcf66'),showlegend=False))
+   dy=radius/111;dx=min(180,dy/max(.15,np.cos(np.deg2rad(lat0))))
+   fig.update_xaxes(range=[max(-180,lon0-dx),min(180,lon0+dx)]);fig.update_yaxes(range=[max(-90,lat0-dy),min(90,lat0+dy)])
+  else:
+   p,l=np.deg2rad([lat0,lon0]);u=np.array([np.cos(p)*np.cos(l),np.cos(p)*np.sin(l),np.sin(p)])
+   fig.add_trace(go.Scatter3d(x=[1.04*u[0]],y=[1.04*u[1]],z=[1.04*u[2]],mode='markers+text',text=[place],marker=dict(size=5,color='#ffcf66'),showlegend=False))
+   fig.update_layout(scene_camera=dict(eye=dict(zip(['x','y','z'],(1.7*u).tolist()))))
  fig.update_layout(template='plotly_dark',height=430 if compare else 620,margin=dict(l=35,r=10,t=15,b=35),paper_bgcolor='#101923',plot_bgcolor='#101923',font=dict(color='#e5edf5'));return fig
 if compare:
  c1,c2=st.columns(2)
  with c1:st.subheader('原始世界');st.plotly_chart(plot(orig),use_container_width=True,key='original')
  with c2:st.subheader('平行世界');st.plotly_chart(plot(s),use_container_width=True,key='scenario')
 else:st.plotly_chart(plot(s),use_container_width=True,key='scenario')
+if place!='全球總覽':
+ X,Y=np.meshgrid(b['lon'],b['lat']); d=2*6371*np.arcsin(np.sqrt(np.clip(np.sin(np.deg2rad(Y-lat0)/2)**2+np.cos(np.deg2rad(Y))*np.cos(np.deg2rad(lat0))*np.sin(np.deg2rad(X-lon0)/2)**2,0,1)));m=d<=radius
+ st.subheader(place+' · 區域探索報告')
+ k=st.columns(3);k[0].metric('原陸地淹沒面積',f'{area[m&lost].sum():,.0f} km²');k[1].metric('新露海床',f'{area[m&gained].sum():,.0f} km²');k[2].metric('人口暴露估計',f'{pop[m&lost].sum():,.0f}')
+ i,j=np.unravel_index(np.argmin(d),d.shape)
+ st.write(f'最近網格中心：{Y[i,j]:.2f}°, {X[i,j]:.2f}°｜高程 {z[i,j]:.0f} → {s["z"][i,j]:.0f} m')
+ st.caption('區域統計採 0.5° 網格中心與球面距離；不是城市街道或建物尺度的風險評估。')
+ st.bar_chart({'原始陸地':[float(area[m&orig['land']].sum())],'情境陸地':[float(area[m&~s['wet']].sum())]})
 st.metric('未淹沒陸地的環境類型變化面積（代理）',f'{area[change].sum():,.0f} km²')
 if layer=='AI 環境分群':
  a0,a1,centers=paired_clusters(orig,s);st.metric('AI 環境分群變化面積',f'{area[(a0>=0)&(a1>=0)&(a0!=a1)].sum():,.0f} km²');st.write('K-means 群中心（標準化尺度：氣溫/30、濕度代理、高程/3000）');st.dataframe(centers)
@@ -149,8 +176,9 @@ with st.expander('模型與資料限制',expanded=False):
 @st.cache_data
 def export(b,s):
  X,Y=np.meshgrid(b['lon'],b['lat']); out=io.StringIO();np.savetxt(out,np.column_stack([X.ravel(),Y.ravel(),s['z'].ravel(),s['lost'].ravel(),s['gained'].ravel(),s['temp'].ravel(),s['cover'].ravel(),b['pop'].ravel()]),delimiter=',',header='lon,lat,elevation_m,lost_land,gained_land,temp_proxy_c,cover_proxy,pop_proxy',comments='',fmt='%.5f');return out.getvalue()
-if st.checkbox('準備全球 CSV 下載'):
- st.download_button('下載全球情境網格 CSV',export(b,s),'geoalternate_scenario.csv','text/csv')
+with st.expander('專業資料下載 · CSV'):
+ if st.checkbox('準備全球 CSV 下載'):
+  st.download_button('下載全球情境網格 CSV',export(b,s),'geoalternate_scenario.csv','text/csv')
 
 with st.expander('情境設定與 GIS 成果匯出'):
  settings=dict(preset=preset,sea=sea,ice=ice,warm=warm,shift=shift,region=[west,east,south,north],connected=connected,greening=greening,source=source)
