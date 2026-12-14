@@ -19,7 +19,7 @@ def relief_from_netcdf(source,b):
   return z
 
 def simulate(b,z,sea,shift,warm,ice,region,connected=True):
- X,Y=np.meshgrid(b['lon'],b['lat']); land=b['land']; west,east,south,north=region
+ X,Y=np.meshgrid(b['lon'],b['lat']); land=z>0; west,east,south,north=region
  mask=((X>=west)&(X<=east) if west<=east else ((X>=west)|(X<=east)))&(Y>=south)&(Y<=north)
  # 65 m is an illustrative all-land-ice upper-end equivalent, not a forecast.
  level=sea+65*ice/100; modified=z+shift*mask*land
@@ -39,9 +39,9 @@ def simulate(b,z,sea,shift,warm,ice,region,connected=True):
  # Synthetic moisture proxy, not precipitation observations.
  moisture=np.clip(.75-.45*np.exp(-((np.abs(Y)-28)/12)**2)+.12*np.cos(np.deg2rad(X*3)),0,1)
  def cover(t,h):return np.select([t<0,h>2500,moisture<.38,t>18],[1,5,2,4],default=3)
- c0=cover(temp0,z); c1=cover(temp,modified); c1[wet]=0
- return dict(level=level,z=modified,wet=wet,lost=lost,gained=gained,temp=temp,temp0=temp0,moisture=moisture,cover=c1,cover0=c0,mask=mask)
+ c0=cover(temp0,z); c0[~land]=0; c1=cover(temp,modified); c1[wet]=0
+ return dict(land=land,level=level,z=modified,wet=wet,lost=lost,gained=gained,temp=temp,temp0=temp0,moisture=moisture,cover=c1,cover0=c0,mask=mask)
 def classify(b,s):
- m=b['land']&~s['wet']; out=np.full(m.shape,-1,dtype=int)
+ m=s['land']&~s['wet']; out=np.full(m.shape,-1,dtype=int)
  if m.sum()<5:return out,[]
  X=np.column_stack([s['temp'][m]/30,s['moisture'][m],np.maximum(s['z'][m],0)/3000]); model=KMeans(n_clusters=5,n_init=5,random_state=42).fit(X); out[m]=model.labels_; return out,model.cluster_centers_.tolist()
