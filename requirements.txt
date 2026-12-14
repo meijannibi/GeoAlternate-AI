@@ -6,3 +6,6 @@ plotly>=5.24,<7
 xarray>=2024.6
 netCDF4>=1.6
 requests>=2.31
+
+shapely>=2,<3
+rasterio>=1.4,<2
