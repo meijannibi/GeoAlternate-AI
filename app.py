@@ -25,7 +25,7 @@ place=a.selectbox('城市快速定位（或輸入自訂坐標）',['全球總覽
 lat0,lon0=cities.get(place,(23.5,121.0))
 if place=='自訂坐標':
  lat0=bx.number_input('緯度',-89.0,89.0,lat0);lon0=cx.number_input('經度',-180.0,180.0,lon0)
-radius=st.slider('探索半徑（公里）',100,1500,300,100) if place!='全球總覽' else 300
+radius=st.slider('探索半徑（公里）',10,1500,50,10) if place!='全球總覽' else 300
 with st.sidebar:
  st.header('世界設定')
  world=st.file_uploader('讀取世界設定 JSON',type=['json'],key='world_upload')
@@ -78,7 +78,7 @@ with st.sidebar:
    st.caption('多邊形與經緯度範圍取交集；跨日期線請先分割。')
   except Exception as e:st.error(str(e));st.stop()
  connected=st.checkbox('僅計算與原海域連通的低地',True,key='connected')
- view=st.radio('地圖模式',['3D 旋轉地球','2D 世界地圖']); compare=st.checkbox('顯示原始世界對照',False)
+ view=st.radio('地圖模式',['3D 旋轉地球','2D 世界地圖'],index=0 if place=='全球總覽' else 1,key='view_global' if place=='全球總覽' else 'view_local'); compare=st.checkbox('顯示原始世界對照',False)
  layer=st.selectbox('分析圖層',['地形與海岸線','氣溫情境','土地覆蓋代理分類','人口暴露','AI 環境分群','海陸變化差異','高程變化'])
 with st.sidebar.expander('選用真實環境網格'):
  st.caption('上傳已對齊全球 0.5° 網格的 NetCDF；lat/lon 必須與基準一致。population 為每格人數、temperature 為攝氏、moisture 為 0–1、landcover 為原始類別碼。')
@@ -155,6 +155,12 @@ def plot(q):
    fig.add_trace(go.Scatter3d(x=[1.04*u[0]],y=[1.04*u[1]],z=[1.04*u[2]],mode='markers+text',text=[place],marker=dict(size=5,color='#ffcf66'),showlegend=False))
    fig.update_layout(scene_camera=dict(eye=dict(zip(['x','y','z'],(1.7*u).tolist()))))
  fig.update_layout(template='plotly_dark',height=430 if compare else 620,margin=dict(l=35,r=10,t=15,b=35),paper_bgcolor='#101923',plot_bgcolor='#101923',font=dict(color='#e5edf5'));return fig
+if place!='全球總覽':
+ st.subheader('城市街道探索 · '+place)
+ import pandas as pd
+ zoom=float(np.clip(np.log2(40000/max(radius,10))-1,3,14))
+ st.map(pd.DataFrame({'lat':[lat0],'lon':[lon0]}),latitude='lat',longitude='lon',zoom=zoom,height=540)
+ st.caption('街道底圖僅供定位；下方模擬仍使用全球 0.5° 網格，不代表街道級淹水結果。')
 if compare:
  c1,c2=st.columns(2)
  with c1:st.subheader('原始世界');st.plotly_chart(plot(orig),use_container_width=True,key='original')
@@ -162,6 +168,7 @@ if compare:
 else:st.plotly_chart(plot(s),use_container_width=True,key='scenario')
 if place!='全球總覽':
  X,Y=np.meshgrid(b['lon'],b['lat']); d=2*6371*np.arcsin(np.sqrt(np.clip(np.sin(np.deg2rad(Y-lat0)/2)**2+np.cos(np.deg2rad(Y))*np.cos(np.deg2rad(lat0))*np.sin(np.deg2rad(X-lon0)/2)**2,0,1)));m=d<=radius
+ if not m.any():st.warning('此半徑內沒有全球分析網格中心，請擴大半徑；街道底圖仍可自由縮放。')
  st.subheader(place+' · 區域探索報告')
  k=st.columns(3);k[0].metric('原陸地淹沒面積',f'{area[m&lost].sum():,.0f} km²');k[1].metric('新露海床',f'{area[m&gained].sum():,.0f} km²');k[2].metric('人口暴露估計',f'{pop[m&lost].sum():,.0f}')
  i,j=np.unravel_index(np.argmin(d),d.shape)
